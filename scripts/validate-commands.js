@@ -52,7 +52,7 @@ function descriptionFromMd(filePath) {
     const colonIdx = line.indexOf(':');
     if (colonIdx === -1) continue;
     if (line.slice(0, colonIdx).trim() === 'description') {
-      return line.slice(colonIdx + 1).trim().replace(/^(?:['"])|(?:['"])$/g, '');
+      return line.slice(colonIdx + 1).trim().replace(/^['"]/, '').replace(/['"]$/, '');
     }
   }
   return null;
