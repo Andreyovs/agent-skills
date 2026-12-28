@@ -130,18 +130,7 @@ function extractSkillReferences(content) {
  * can be exercised against crafted fixtures in a unit test.
  * Returns { errors, warnings, exempt }.
  */
-function lintSkillContent(dirName, content, knownSkills) {
-  const errors   = [];
-  const warnings = [];
-  let   exempt   = false;
-
-  // ── Frontmatter ──────────────────────────────────────────────────────────
-  const fm = parseFrontmatter(content);
-  if (!fm) {
-    errors.push('Missing or malformed YAML frontmatter (expected --- block at top of file)');
-    return { errors, warnings, exempt };
-  }
-
+function checkFrontmatterFields(dirName, fm, errors) {
   if (!fm.name) {
     errors.push("Frontmatter missing required field: 'name'");
   } else if (fm.name !== dirName) {
@@ -154,55 +143,73 @@ function lintSkillContent(dirName, content, knownSkills) {
 
   if (!fm.description) {
     errors.push("Frontmatter missing required field: 'description'");
-  } else {
-    if (fm.description.length > MAX_DESCRIPTION_LENGTH) {
-      errors.push(
-        `Description is ${fm.description.length} chars — exceeds the ${MAX_DESCRIPTION_LENGTH}-char limit` +
-        ` (agents inject this into the system prompt)`
-      );
-    }
-    const hasTrigger       = DESCRIPTION_TRIGGER.test(fm.description);
-    const onlyNegated      = hasTrigger && DESCRIPTION_TRIGGER_NEGATE.test(fm.description)
-      && !fm.description.replace(DESCRIPTION_TRIGGER_NEGATE, '').match(DESCRIPTION_TRIGGER);
-    if (!hasTrigger || onlyNegated) {
-      errors.push(
-        `Description has no 'when to use' trigger — add a "Use when …" clause ` +
-        `(skill-anatomy.md: Required — the description must say both what the skill does and when to use it)`
-      );
+    return;
+  }
+
+  if (fm.description.length > MAX_DESCRIPTION_LENGTH) {
+    errors.push(
+      `Description is ${fm.description.length} chars — exceeds the ${MAX_DESCRIPTION_LENGTH}-char limit` +
+      ` (agents inject this into the system prompt)`
+    );
+  }
+  const hasTrigger       = DESCRIPTION_TRIGGER.test(fm.description);
+  const onlyNegated      = hasTrigger && DESCRIPTION_TRIGGER_NEGATE.test(fm.description)
+    && !fm.description.replace(DESCRIPTION_TRIGGER_NEGATE, '').match(DESCRIPTION_TRIGGER);
+  if (!hasTrigger || onlyNegated) {
+    errors.push(
+      `Description has no 'when to use' trigger — add a "Use when …" clause ` +
+      `(skill-anatomy.md: Required — the description must say both what the skill does and when to use it)`
+    );
+  }
+}
+
+function checkRequiredSections(dirName, content, errors) {
+  // Strip fenced code blocks so headings inside examples/templates don't
+  // satisfy the check, and match headings at the start of a line so
+  // `### Verification` inside a block doesn't satisfy `## Verification`.
+  const proseContent = stripFencedCodeBlocks(content);
+  for (const aliases of REQUIRED_SECTIONS) {
+    const found = aliases.some(heading => {
+      const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`^${escaped}\\s*$`, 'm').test(proseContent);
+    });
+    if (!found) {
+      errors.push(`Missing required section: ${aliases[0]}`);
     }
   }
+}
+
+function lintSkillContent(dirName, content, knownSkills) {
+  const errors   = [];
+  const warnings = [];
+  let   exempt   = false;
+
+  // ── Frontmatter ──────────────────────────────────────────────────────────
+  const fm = parseFrontmatter(content);
+  if (!fm) {
+    errors.push('Missing or malformed YAML frontmatter (expected --- block at top of file)');
+    return { errors, warnings, exempt };
+  }
+
+  checkFrontmatterFields(dirName, fm, errors);
 
   // ── Exemption guard ──────────────────────────────────────────────────────
   // Exemptions are validator-owned (SECTION_EXEMPT_SKILLS above).
   // If a skill's frontmatter tries to declare its own exemption, fail loud —
   // that's a sign someone is trying to bypass the validator.
-  if (fm.type === 'meta' || fm.exempt === 'sections') {
-    if (!SECTION_EXEMPT_SKILLS[dirName]) {
-      errors.push(
-        `Frontmatter declares 'type: meta' or 'exempt: sections' but '${dirName}' is not in ` +
-        `the validator's SECTION_EXEMPT_SKILLS allowlist. ` +
-        `Add an entry to scripts/lib/skill-lint.js with a documented reason.`
-      );
-    }
+  if ((fm.type === 'meta' || fm.exempt === 'sections') && !SECTION_EXEMPT_SKILLS[dirName]) {
+    errors.push(
+      `Frontmatter declares 'type: meta' or 'exempt: sections' but '${dirName}' is not in ` +
+      `the validator's SECTION_EXEMPT_SKILLS allowlist. ` +
+      `Add an entry to scripts/lib/skill-lint.js with a documented reason.`
+    );
   }
 
   // ── Required sections ────────────────────────────────────────────────────
   exempt = dirName in SECTION_EXEMPT_SKILLS;
 
   if (!exempt) {
-    // Strip fenced code blocks so headings inside examples/templates don't
-    // satisfy the check, and match headings at the start of a line so
-    // `### Verification` inside a block doesn't satisfy `## Verification`.
-    const proseContent = stripFencedCodeBlocks(content);
-    for (const aliases of REQUIRED_SECTIONS) {
-      const found = aliases.some(heading => {
-        const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        return new RegExp(`^${escaped}\\s*$`, 'm').test(proseContent);
-      });
-      if (!found) {
-        errors.push(`Missing required section: ${aliases[0]}`);
-      }
-    }
+    checkRequiredSections(dirName, content, errors);
   }
 
   // ── Cross-skill references ───────────────────────────────────────────────

@@ -36,7 +36,7 @@ function behavioralEval(files = ['project/context.txt']) {
   };
 }
 
-function completeCase(skillName, positivePrompt, topK = 1, files) {
+function completeCase(skillName, positivePrompt, files, topK = 1) {
   return {
     skill_name: skillName,
     trigger: {
@@ -100,7 +100,7 @@ test('fails when a behavioral eval references a missing fixture', () => {
   writeSkill(root, 'alpha-skill', 'Handles alpha widgets. Use when changing alpha widgets.');
   writeJson(
     path.join(root, 'evals', 'cases', 'alpha-skill.json'),
-    completeCase('alpha-skill', 'change alpha widget', 1, ['missing/project.txt']),
+    completeCase('alpha-skill', 'change alpha widget', ['missing/project.txt'], 1),
   );
 
   const result = run(root);
@@ -114,7 +114,7 @@ test('requires fixtures for execution evals', () => {
   writeSkill(root, 'alpha-skill', 'Handles alpha widgets. Use when changing alpha widgets.');
   writeJson(
     path.join(root, 'evals', 'cases', 'alpha-skill.json'),
-    completeCase('alpha-skill', 'change alpha widget', 1, []),
+    completeCase('alpha-skill', 'change alpha widget', [], 1),
   );
 
   const result = run(root);
@@ -196,11 +196,11 @@ test('enforces the configured rank-1 floor', () => {
   );
   writeJson(
     path.join(root, 'evals', 'cases', 'alpha-skill.json'),
-    completeCase('alpha-skill', 'urgent widget failure production', 2),
+    completeCase('alpha-skill', 'urgent widget failure production', undefined, 2),
   );
   writeJson(
     path.join(root, 'evals', 'cases', 'beta-skill.json'),
-    completeCase('beta-skill', 'repair urgent widget failure', 1),
+    completeCase('beta-skill', 'repair urgent widget failure', undefined, 1),
   );
 
   const passing = run(root, ['--min-rank1', '50']);

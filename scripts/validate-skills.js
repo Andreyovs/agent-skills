@@ -22,6 +22,28 @@ const SKILLS_DIR = path.resolve(__dirname, '..', 'skills');
 
 // ─── Main ────────────────────────────────────────────────────────────────────
 
+function reportSkill(dirName, knownSkills) {
+  const { errors, warnings, exempt } = lintSkill(dirName, SKILLS_DIR, knownSkills);
+
+  if (errors.length === 0 && warnings.length === 0) {
+    const tag = exempt ? ' (section checks exempt)' : '';
+    console.log(`  ✓  ${dirName}${tag}`);
+    return { errors: 0, warnings: 0 };
+  }
+
+  const icon = errors.length > 0 ? '  ✗ ' : '  ⚠ ';
+  console.log(`${icon} ${dirName}`);
+  for (const msg of errors)   console.log(`       ERROR: ${msg}`);
+  for (const msg of warnings) console.log(`       WARN:  ${msg}`);
+  return { errors: errors.length, warnings: warnings.length };
+}
+
+function overallStatus(totalErrors, totalWarnings) {
+  if (totalErrors > 0) return 'FAILED';
+  if (totalWarnings > 0) return 'PASSED WITH WARNINGS';
+  return 'PASSED';
+}
+
 function main() {
   if (!fs.existsSync(SKILLS_DIR)) {
     console.error(`ERROR: skills directory not found at ${SKILLS_DIR}`);
@@ -38,22 +60,12 @@ function main() {
   let totalWarnings = 0;
 
   for (const dirName of skillDirs) {
-    const { errors, warnings, exempt } = lintSkill(dirName, SKILLS_DIR, knownSkills);
-    totalErrors   += errors.length;
-    totalWarnings += warnings.length;
-
-    if (errors.length === 0 && warnings.length === 0) {
-      const tag = exempt ? ' (section checks exempt)' : '';
-      console.log(`  ✓  ${dirName}${tag}`);
-    } else {
-      const icon = errors.length > 0 ? '  ✗ ' : '  ⚠ ';
-      console.log(`${icon} ${dirName}`);
-      for (const msg of errors)   console.log(`       ERROR: ${msg}`);
-      for (const msg of warnings) console.log(`       WARN:  ${msg}`);
-    }
+    const { errors, warnings } = reportSkill(dirName, knownSkills);
+    totalErrors   += errors;
+    totalWarnings += warnings;
   }
 
-  const status = totalErrors > 0 ? 'FAILED' : totalWarnings > 0 ? 'PASSED WITH WARNINGS' : 'PASSED';
+  const status = overallStatus(totalErrors, totalWarnings);
   console.log(`\n${skillDirs.length} skills checked — ${totalErrors} error(s), ${totalWarnings} warning(s) — ${status}`);
 
   if (totalErrors > 0) process.exit(1);

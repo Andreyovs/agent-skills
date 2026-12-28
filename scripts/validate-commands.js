@@ -89,29 +89,8 @@ function loadCommands({ dir, ext }) {
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
-function main() {
-  const byTool = {
-    claude:      loadCommands(DIRS.claude),
-    gemini:      loadCommands(DIRS.gemini),
-    antigravity: loadCommands(DIRS.antigravity),
-  };
-
-  // Canonical command list: use Claude stems as the reference.
-  // Map each Claude stem to its TOML equivalent for lookup.
-  const claudeStems = Object.keys(byTool.claude).sort();
-  const allTomlStems = new Set([
-    ...Object.keys(byTool.gemini),
-    ...Object.keys(byTool.antigravity),
-  ]);
-  const allCanonicalStems = new Set([
-    ...claudeStems,
-    ...[...allTomlStems].map(s => NAME_MAP_REVERSE[s] ?? s),
-  ]);
-
+function checkParity(byTool, claudeStems, allTomlStems) {
   let errors = 0;
-
-  // ── Parity check ────────────────────────────────────────────────────────────
-  console.log('Checking command parity...');
 
   // Commands in Claude not found in TOML dirs
   for (const stem of claudeStems) {
@@ -122,9 +101,10 @@ function main() {
     if (missing.length) {
       console.log(`  ✗  ${stem} — missing in: ${missing.join(', ')}`);
       errors++;
-    } else {
-      console.log(`  ✓  ${stem}${stem !== tomlStem ? ` (${tomlStem} in toml dirs)` : ''}`);
+      continue;
     }
+    const alias = stem !== tomlStem ? ` (${tomlStem} in toml dirs)` : '';
+    console.log(`  ✓  ${stem}${alias}`);
   }
 
   // Commands in TOML dirs not found in Claude
@@ -136,8 +116,11 @@ function main() {
     }
   }
 
-  // ── Description sync check ──────────────────────────────────────────────────
-  console.log('\nChecking description sync...');
+  return errors;
+}
+
+function checkDescriptions(byTool, claudeStems) {
+  let errors = 0;
 
   for (const claudeStem of claudeStems) {
     const tomlStem   = NAME_MAP[claudeStem] ?? claudeStem;
@@ -165,18 +148,45 @@ function main() {
       continue;
     }
 
-    const allMatch = descClaude === descGemini && descGemini === descAgy;
-
-    if (allMatch) {
+    if (descClaude === descGemini && descGemini === descAgy) {
       console.log(`  ✓  ${claudeStem}`);
-    } else {
-      console.log(`  ✗  ${claudeStem}`);
-      console.log(`       .claude:      ${descClaude}`);
-      console.log(`       .gemini:      ${descGemini}`);
-      console.log(`       commands/:    ${descAgy}`);
-      errors++;
+      continue;
     }
+
+    console.log(`  ✗  ${claudeStem}`);
+    console.log(`       .claude:      ${descClaude}`);
+    console.log(`       .gemini:      ${descGemini}`);
+    console.log(`       commands/:    ${descAgy}`);
+    errors++;
   }
+
+  return errors;
+}
+
+function main() {
+  const byTool = {
+    claude:      loadCommands(DIRS.claude),
+    gemini:      loadCommands(DIRS.gemini),
+    antigravity: loadCommands(DIRS.antigravity),
+  };
+
+  // Canonical command list: use Claude stems as the reference.
+  // Map each Claude stem to its TOML equivalent for lookup.
+  const claudeStems = Object.keys(byTool.claude).sort();
+  const allTomlStems = new Set([
+    ...Object.keys(byTool.gemini),
+    ...Object.keys(byTool.antigravity),
+  ]);
+  const allCanonicalStems = new Set([
+    ...claudeStems,
+    ...[...allTomlStems].map(s => NAME_MAP_REVERSE[s] ?? s),
+  ]);
+
+  console.log('Checking command parity...');
+  let errors = checkParity(byTool, claudeStems, allTomlStems);
+
+  console.log('\nChecking description sync...');
+  errors += checkDescriptions(byTool, claudeStems);
 
   const status = errors > 0 ? 'FAILED' : 'PASSED';
   console.log(`\n${allCanonicalStems.size} commands checked — ${errors} error(s) — ${status}`);
