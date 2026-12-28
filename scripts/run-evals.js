@@ -295,26 +295,30 @@ function checkNegativeTriggers(file, expected, d, corpus, skillNames, counters) 
       counters.errors++;
       ok = false;
     }
-    if (t.owner) {
-      if (!skillNames.has(t.owner)) {
-        console.log(`  ✗  ${file}: negative declares unknown owner "${t.owner}"`);
-        counters.errors++;
-        ok = false;
-      } else {
-        const ownerIdx = ranking.findIndex((r) => r.name === t.owner);
-        const selfIdx = ranking.findIndex((r) => r.name === expected);
-        if (ranking[ownerIdx].score === 0 || ownerIdx > selfIdx) {
-          console.log(`  ✗  ${expected}: declared owner ${t.owner} does not outrank it for negative prompt`);
-          const ownerPos = `#${ownerIdx + 1} @ ${ranking[ownerIdx].score.toFixed(2)}`;
-          const selfPos = `#${selfIdx + 1}`;
-          console.log(`       "${t.prompt}" (owner ${ownerPos}, self ${selfPos})`);
-          counters.errors++;
-          ok = false;
-        }
-      }
+    if (t.owner && !checkNegativeOwner(file, t, expected, ranking, skillNames, counters)) {
+      ok = false;
     }
     if (ok) counters.passed++;
   }
+}
+
+function checkNegativeOwner(file, t, expected, ranking, skillNames, counters) {
+  if (!skillNames.has(t.owner)) {
+    console.log(`  ✗  ${file}: negative declares unknown owner "${t.owner}"`);
+    counters.errors++;
+    return false;
+  }
+  const ownerIdx = ranking.findIndex((r) => r.name === t.owner);
+  const selfIdx = ranking.findIndex((r) => r.name === expected);
+  if (ranking[ownerIdx].score === 0 || ownerIdx > selfIdx) {
+    console.log(`  ✗  ${expected}: declared owner ${t.owner} does not outrank it for negative prompt`);
+    const ownerPos = `#${ownerIdx + 1} @ ${ranking[ownerIdx].score.toFixed(2)}`;
+    const selfPos = `#${selfIdx + 1}`;
+    console.log(`       "${t.prompt}" (owner ${ownerPos}, self ${selfPos})`);
+    counters.errors++;
+    return false;
+  }
+  return true;
 }
 
 function checkMinimums(expected, d, counters) {
@@ -345,6 +349,32 @@ function checkCollisions(corpus, counters) {
   }
 }
 
+function checkCase(c, corpus, skillNames, counters) {
+  if (c.parseError) {
+    console.log(`  ✗  ${c.file}: invalid JSON — ${c.parseError}`);
+    counters.errors++;
+    return;
+  }
+  const d = c.data;
+  const expected = c.file.replace(/\.json$/, '');
+  if (d.skill_name !== expected) {
+    console.log(`  ✗  ${c.file}: skill_name "${d.skill_name}" does not match filename`);
+    counters.errors++;
+  }
+  if (!skillNames.has(expected)) {
+    console.log(`  ✗  ${c.file}: no such skill directory`);
+    counters.errors++;
+    return;
+  }
+
+  for (const ev of d.evals || []) checkEvalSchema(c.file, ev, counters);
+
+  checkPositiveTriggers(expected, d, corpus, counters);
+  checkNegativeTriggers(c.file, expected, d, corpus, skillNames, counters);
+  checkMinimums(expected, d, counters);
+}
+
+
 function runDeterministic(minRank1) {
   const skills = loadSkills();
   const cases = loadCases();
@@ -364,28 +394,7 @@ function runDeterministic(minRank1) {
   }
 
   for (const c of cases) {
-    if (c.parseError) {
-      console.log(`  ✗  ${c.file}: invalid JSON — ${c.parseError}`);
-      counters.errors++;
-      continue;
-    }
-    const d = c.data;
-    const expected = c.file.replace(/\.json$/, '');
-    if (d.skill_name !== expected) {
-      console.log(`  ✗  ${c.file}: skill_name "${d.skill_name}" does not match filename`);
-      counters.errors++;
-    }
-    if (!skillNames.has(expected)) {
-      console.log(`  ✗  ${c.file}: no such skill directory`);
-      counters.errors++;
-      continue;
-    }
-
-    for (const ev of d.evals || []) checkEvalSchema(c.file, ev, counters);
-
-    checkPositiveTriggers(expected, d, corpus, counters);
-    checkNegativeTriggers(c.file, expected, d, corpus, skillNames, counters);
-    checkMinimums(expected, d, counters);
+    checkCase(c, corpus, skillNames, counters);
   }
 
   // Routing collisions across the catalog
